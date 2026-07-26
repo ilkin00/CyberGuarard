@@ -1,0 +1,86 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: cyberguard_postgres
+    environment:
+      POSTGRES_USER: haber_user
+      POSTGRES_PASSWORD: haber_pass
+      POSTGRES_DB: haber_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - cyberguard_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U haber_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7.0-alpine
+    container_name: cyberguard_redis
+    ports:
+      - "6379:6379"
+    networks:
+      - cyberguard_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ========== BACKEND (FastAPI) ==========
+  backend:
+    build: ./backend
+    container_name: cyberguard_backend
+    environment:
+      - DATABASE_URL=postgresql://haber_user:haber_pass@postgres:5432/haber_db
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./backend:/app
+      - ./uploads:/app/uploads  # Uploads klasörü
+      - /app/__pycache__/
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - cyberguard_network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ========== ADMIN FRONTEND (React) ==========
+  admin-frontend:
+    build: ./admin-frontend
+    container_name: cyberguard_admin_frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    networks:
+      - cyberguard_network
+
+  # ========== PGADMIN ==========
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: cyberguard_pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@cyberguard.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+    networks:
+      - cyberguard_network
+
+networks:
+  cyberguard_network:
+    driver: bridge
+
+volumes:
+  postgres_data:

@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     IYZICO_API_KEY: Optional[str] = None
     IYZICO_SECRET_KEY: Optional[str] = None
     
+    # Environment
+    ENV: str = "development"  # development, production
+    
     class Config:
         env_file = ".env"
         case_sensitive = True

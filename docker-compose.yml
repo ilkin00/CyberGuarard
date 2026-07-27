@@ -31,7 +31,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # ========== BACKEND (FastAPI) ==========
   backend:
     build: ./backend
     container_name: cyberguard_backend
@@ -40,7 +39,7 @@ services:
       - REDIS_URL=redis://redis:6379/0
     volumes:
       - ./backend:/app
-      - ./uploads:/app/uploads  # Uploads klasörü
+      - ./uploads:/app/uploads
       - /app/__pycache__/
     ports:
       - "8000:8000"
@@ -53,18 +52,6 @@ services:
       - cyberguard_network
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
-  # ========== ADMIN FRONTEND (React) ==========
-  admin-frontend:
-    build: ./admin-frontend
-    container_name: cyberguard_admin_frontend
-    ports:
-      - "8080:80"
-    depends_on:
-      - backend
-    networks:
-      - cyberguard_network
-
-  # ========== PGADMIN ==========
   pgadmin:
     image: dpage/pgadmin4:latest
     container_name: cyberguard_pgadmin

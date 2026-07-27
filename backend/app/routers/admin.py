@@ -1,12 +1,25 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func, and_, or_
+from sqlalchemy import func, or_
 from typing import List, Optional
 from datetime import datetime, timedelta
 from app import models, auth
 from app.database import get_db
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+# ============================================
+# 📊 DASHBOARD
+# ============================================
+
+@router.get("/dashboard")
+async def admin_dashboard(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
+    return {"message": "Admin Dashboard"}
 
 # ============================================
 # 📊 İSTATİSTİKLER
@@ -17,7 +30,6 @@ async def get_stats(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Admin dashboard istatistikleri"""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
     
@@ -26,7 +38,6 @@ async def get_stats(
     total_forum_posts = db.query(models.ForumPost).count()
     total_transactions = db.query(models.Transaction).count()
     
-    # Toplam gelir
     total_revenue = db.query(models.Transaction).filter(
         models.Transaction.transaction_type == "subscription",
         models.Transaction.status == "completed"
@@ -53,12 +64,10 @@ async def get_users(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Kullanıcı listesi"""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
     
     query = db.query(models.User)
-    
     if search:
         query = query.filter(
             or_(
@@ -94,7 +103,6 @@ async def get_user_detail(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Kullanıcı detayı"""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
     
@@ -124,7 +132,6 @@ async def update_user(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Kullanıcı güncelle"""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
     
@@ -139,7 +146,6 @@ async def update_user(
     
     db.commit()
     db.refresh(user)
-    
     return {"message": "Kullanıcı güncellendi", "user_id": user_id}
 
 @router.delete("/users/{user_id}")
@@ -148,7 +154,6 @@ async def delete_user(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Kullanıcı sil"""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
     
@@ -162,7 +167,6 @@ async def delete_user(
     db.query(models.Wallet).filter(models.Wallet.user_id == user_id).delete()
     db.delete(user)
     db.commit()
-    
     return {"message": "Kullanıcı silindi"}
 
 # ============================================
@@ -177,7 +181,6 @@ async def get_all_news(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Tüm haberleri listele"""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
     
@@ -211,7 +214,6 @@ async def toggle_news_publish(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Haber yayın durumunu değiştir"""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
     
@@ -221,7 +223,6 @@ async def toggle_news_publish(
     
     news.is_published = not news.is_published
     db.commit()
-    
     return {
         "message": f"Haber {'yayınlandı' if news.is_published else 'yayından kaldırıldı'}",
         "is_published": news.is_published
@@ -233,7 +234,6 @@ async def delete_news_admin(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Haber sil"""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
     
@@ -243,8 +243,140 @@ async def delete_news_admin(
     
     db.delete(news)
     db.commit()
-    
     return {"message": "Haber silindi"}
+
+# ============================================
+# 📂 KATEGORİ YÖNETİMİ (Admin)
+# ============================================
+
+@router.post("/categories")
+async def create_category_admin(
+    category_data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
+    
+    existing = db.query(models.Category).filter(
+        models.Category.name == category_data.get("name")
+    ).first()
+    
+    if existing:
+        raise HTTPException(status_code=400, detail="Bu isimde kategori zaten var")
+    
+    import slugify
+    slug = slugify.slugify(category_data.get("name"))
+    
+    new_category = models.Category(
+        name=category_data.get("name"),
+        slug=slug,
+        description=category_data.get("description"),
+        icon=category_data.get("icon", "📰"),
+        color=category_data.get("color", "#3b82f6"),
+        parent_id=category_data.get("parent_id"),
+        order=category_data.get("order", 0),
+        is_active=category_data.get("is_active", True)
+    )
+    db.add(new_category)
+    db.commit()
+    db.refresh(new_category)
+    
+    return new_category
+
+@router.put("/categories/{category_id}")
+async def update_category_admin(
+    category_id: int,
+    category_data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
+    
+    category = db.query(models.Category).filter(
+        models.Category.id == category_id
+    ).first()
+    
+    if not category:
+        raise HTTPException(status_code=404, detail="Kategori bulunamadı")
+    
+    allowed_fields = ["name", "description", "icon", "color", "order", "is_active"]
+    for field in allowed_fields:
+        if field in category_data:
+            setattr(category, field, category_data[field])
+    
+    db.commit()
+    db.refresh(category)
+    
+    return category
+
+@router.delete("/categories/{category_id}")
+async def delete_category_admin(
+    category_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
+    
+    category = db.query(models.Category).filter(
+        models.Category.id == category_id
+    ).first()
+    
+    if not category:
+        raise HTTPException(status_code=404, detail="Kategori bulunamadı")
+    
+    news_count = db.query(models.News).filter(
+        models.News.category_id == category_id
+    ).count()
+    
+    if news_count > 0:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Bu kategoride {news_count} haber var. Önce haberleri silin veya başka kategoriye taşıyın."
+        )
+    
+    db.delete(category)
+    db.commit()
+    
+    return {"message": "Kategori silindi"}
+
+# ============================================
+# 💬 FORUM YÖNETİMİ
+# ============================================
+
+@router.get("/forum")
+async def get_all_forum_posts(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
+    
+    total = db.query(models.ForumPost).count()
+    posts = db.query(models.ForumPost).order_by(
+        models.ForumPost.created_at.desc()
+    ).offset(skip).limit(limit).all()
+    
+    return {
+        "total": total,
+        "posts": [
+            {
+                "id": p.id,
+                "title": p.title,
+                "content": p.content[:200] + "..." if len(p.content) > 200 else p.content,
+                "view_count": p.view_count,
+                "is_pinned": p.is_pinned,
+                "is_locked": p.is_locked,
+                "created_at": p.created_at.isoformat() if p.created_at else None,
+                "author": p.author.username if p.author else None
+            }
+            for p in posts
+        ]
+    }
 
 # ============================================
 # 💰 CÜZDAN VE İŞLEMLER
@@ -257,7 +389,6 @@ async def get_all_wallets(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Tüm cüzdanları listele"""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
     
@@ -285,7 +416,6 @@ async def get_all_transactions(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Tüm işlemleri listele"""
     if not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
     
@@ -311,312 +441,3 @@ async def get_all_transactions(
             for t in transactions
         ]
     }
-
-# ============================================
-# 🏷️ FORUM YÖNETİMİ
-# ============================================
-
-@router.get("/forum")
-async def get_all_forum_posts(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=100),
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """Tüm forum gönderilerini listele"""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
-    
-    posts = db.query(models.ForumPost).offset(skip).limit(limit).all()
-    total = db.query(models.ForumPost).count()
-    
-    return {
-        "total": total,
-        "posts": [
-            {
-                "id": p.id,
-                "title": p.title,
-                "content": p.content[:200] + "..." if len(p.content) > 200 else p.content,
-                "view_count": p.view_count,
-                "is_pinned": p.is_pinned,
-                "is_locked": p.is_locked,
-                "created_at": p.created_at.isoformat() if p.created_at else None,
-                "author": p.author.username if p.author else None
-            }
-            for p in posts
-        ]
-    }
-
-# ============================================
-# 📂 KATEGORİ YÖNETİMİ
-# ============================================
-
-@router.post("/categories")
-async def create_category_admin(
-    category_data: dict,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """Yeni kategori oluştur (Admin)"""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
-    
-    # Aynı isimde kategori var mı kontrol et
-    existing = db.query(models.NewsCategory).filter(
-        models.NewsCategory.name == category_data.get("name")
-    ).first()
-    
-    if existing:
-        raise HTTPException(status_code=400, detail="Bu isimde kategori zaten var")
-    
-    new_category = models.NewsCategory(
-        name=category_data.get("name"),
-        description=category_data.get("description"),
-        icon=category_data.get("icon", "📰")
-    )
-    db.add(new_category)
-    db.commit()
-    db.refresh(new_category)
-    
-    return new_category
-
-@router.put("/categories/{category_id}")
-async def update_category_admin(
-    category_id: int,
-    category_data: dict,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """Kategori güncelle (Admin)"""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
-    
-    category = db.query(models.NewsCategory).filter(
-        models.NewsCategory.id == category_id
-    ).first()
-    
-    if not category:
-        raise HTTPException(status_code=404, detail="Kategori bulunamadı")
-    
-    allowed_fields = ["name", "description", "icon"]
-    for field in allowed_fields:
-        if field in category_data:
-            setattr(category, field, category_data[field])
-    
-    db.commit()
-    db.refresh(category)
-    
-    return category
-
-@router.delete("/categories/{category_id}")
-async def delete_category_admin(
-    category_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """Kategori sil (Admin)"""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
-    
-    category = db.query(models.NewsCategory).filter(
-        models.NewsCategory.id == category_id
-    ).first()
-    
-    if not category:
-        raise HTTPException(status_code=404, detail="Kategori bulunamadı")
-    
-    # Kategoride haber var mı kontrol et
-    news_count = db.query(models.News).filter(
-        models.News.category_id == category_id
-    ).count()
-    
-    if news_count > 0:
-        raise HTTPException(
-            status_code=400, 
-            detail=f"Bu kategoride {news_count} haber var. Önce haberleri silin veya başka kategoriye taşıyın."
-        )
-    
-    db.delete(category)
-    db.commit()
-    
-    return {"message": "Kategori silindi"}
-
-# ============================================
-# 📂 KATEGORİ YÖNETİMİ
-# ============================================
-
-@router.post("/categories")
-async def create_category_admin(
-    category_data: dict,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """Yeni kategori oluştur (Admin)"""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
-    
-    # Aynı isimde kategori var mı kontrol et
-    existing = db.query(models.NewsCategory).filter(
-        models.NewsCategory.name == category_data.get("name")
-    ).first()
-    
-    if existing:
-        raise HTTPException(status_code=400, detail="Bu isimde kategori zaten var")
-    
-    new_category = models.NewsCategory(
-        name=category_data.get("name"),
-        description=category_data.get("description"),
-        icon=category_data.get("icon", "📰")
-    )
-    db.add(new_category)
-    db.commit()
-    db.refresh(new_category)
-    
-    return new_category
-
-@router.put("/categories/{category_id}")
-async def update_category_admin(
-    category_id: int,
-    category_data: dict,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """Kategori güncelle (Admin)"""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
-    
-    category = db.query(models.NewsCategory).filter(
-        models.NewsCategory.id == category_id
-    ).first()
-    
-    if not category:
-        raise HTTPException(status_code=404, detail="Kategori bulunamadı")
-    
-    allowed_fields = ["name", "description", "icon"]
-    for field in allowed_fields:
-        if field in category_data:
-            setattr(category, field, category_data[field])
-    
-    db.commit()
-    db.refresh(category)
-    
-    return category
-
-@router.delete("/categories/{category_id}")
-async def delete_category_admin(
-    category_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """Kategori sil (Admin)"""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
-    
-    category = db.query(models.NewsCategory).filter(
-        models.NewsCategory.id == category_id
-    ).first()
-    
-    if not category:
-        raise HTTPException(status_code=404, detail="Kategori bulunamadı")
-    
-    # Kategoride haber var mı kontrol et
-    news_count = db.query(models.News).filter(
-        models.News.category_id == category_id
-    ).count()
-    
-    if news_count > 0:
-        raise HTTPException(
-            status_code=400, 
-            detail=f"Bu kategoride {news_count} haber var. Önce haberleri silin veya başka kategoriye taşıyın."
-        )
-    
-    db.delete(category)
-    db.commit()
-    
-    return {"message": "Kategori silindi"}
-
-# ============================================
-# 💬 FORUM YÖNETİMİ
-# ============================================
-
-@router.get("/forum")
-async def get_all_forum_posts(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=100),
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """Tüm forum gönderilerini listele"""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
-    
-    query = db.query(models.ForumPost)
-    total = query.count()
-    posts = query.order_by(models.ForumPost.created_at.desc()).offset(skip).limit(limit).all()
-    
-    return {
-        "total": total,
-        "posts": [
-            {
-                "id": p.id,
-                "title": p.title,
-                "content": p.content[:200] + "..." if len(p.content) > 200 else p.content,
-                "view_count": p.view_count,
-                "like_count": p.like_count,
-                "is_pinned": p.is_pinned,
-                "is_locked": p.is_locked,
-                "created_at": p.created_at.isoformat() if p.created_at else None,
-                "author": p.author.username if p.author else None,
-                "category": p.category.name if p.category else "Genel",
-                "reply_count": len(p.replies) if p.replies else 0
-            }
-            for p in posts
-        ]
-    }
-
-@router.put("/forum/{post_id}")
-async def update_forum_post(
-    post_id: int,
-    data: dict,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """Forum gönderisini güncelle"""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
-    
-    post = db.query(models.ForumPost).filter(models.ForumPost.id == post_id).first()
-    if not post:
-        raise HTTPException(status_code=404, detail="Gönderi bulunamadı")
-    
-    allowed_fields = ["title", "content", "is_pinned", "is_locked", "category_id"]
-    for field in allowed_fields:
-        if field in data:
-            setattr(post, field, data[field])
-    
-    db.commit()
-    db.refresh(post)
-    
-    return {"message": "Gönderi güncellendi", "post_id": post_id}
-
-@router.delete("/forum/{post_id}")
-async def delete_forum_post(
-    post_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
-):
-    """Forum gönderisini sil"""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="Admin yetkisi gerekli")
-    
-    post = db.query(models.ForumPost).filter(models.ForumPost.id == post_id).first()
-    if not post:
-        raise HTTPException(status_code=404, detail="Gönderi bulunamadı")
-    
-    # Önce cevapları sil
-    db.query(models.ForumReply).filter(models.ForumReply.post_id == post_id).delete()
-    
-    db.delete(post)
-    db.commit()
-    
-    return {"message": "Gönderi silindi"}

@@ -1,0 +1,53 @@
+{
+  "transactions": [
+    {
+      "transaction_id": "PAY-20260726-BC7E2E90",
+      "user_id": 1,
+      "amount": 100.0,
+      "currency": "TRY",
+      "card_last_four": "1111",
+      "card_holder": "Ahmet Y\u0131lmaz",
+      "description": "Test \u00f6demesi",
+      "status": "completed",
+      "created_at": "2026-07-26T21:52:15.464438",
+      "updated_at": "2026-07-26T21:52:15.464449",
+      "metadata": {
+        "merchant": "CG_MERCHANT_001",
+        "payment_method": "credit_card"
+      }
+    },
+    {
+      "transaction_id": "PAY-20260726-FB31C924",
+      "user_id": 1,
+      "amount": 100.0,
+      "currency": "TRY",
+      "card_last_four": "1111",
+      "card_holder": "Admin User",
+      "description": "Admin panelden test \u00f6demesi",
+      "status": "completed",
+      "created_at": "2026-07-26T22:15:45.955673",
+      "updated_at": "2026-07-26T22:15:45.955694",
+      "metadata": {
+        "merchant": "CG_MERCHANT_001",
+        "payment_method": "credit_card"
+      }
+    },
+    {
+      "transaction_id": "PAY-20260726-8B70165D",
+      "user_id": 1,
+      "amount": 100.0,
+      "currency": "TRY",
+      "card_last_four": "1111",
+      "card_holder": "Admin User",
+      "description": "Test \u00f6demesi",
+      "status": "completed",
+      "created_at": "2026-07-26T22:23:52.108155",
+      "updated_at": "2026-07-26T22:23:52.108178",
+      "metadata": {
+        "merchant": "CG_MERCHANT_001",
+        "payment_method": "credit_card"
+      }
+    }
+  ],
+  "total_volume": 300.0
+}
